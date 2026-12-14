@@ -10,7 +10,7 @@ services:
       - TS_USERSPACE=true
     volumes:
       - tailscale_state:/var/lib/tailscale
-      - ./tailscale:/config:ro
+      - ./tailscale:/config:ro,Z
     restart: unless-stopped
 
   api:
