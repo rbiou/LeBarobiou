@@ -14,7 +14,8 @@ const parseIntEnv = (raw, fallback) => {
 export const config = {
   dbUri: (process.env.DB_URI || '').trim(),
   dbSchema: (process.env.DB_SCHEMA || 'lebarobiou').trim(),
-  dbPoolMax: parseIntEnv(process.env.DB_POOL_MAX, 3),
+  dbPoolMax: parseIntEnv(process.env.DB_POOL_MAX, 2),
+  dbIdleTimeoutMs: parseIntEnv(process.env.DB_IDLE_TIMEOUT_MS, 15_000),
 
   wuApiKey: (process.env.WU_API_KEY || '').trim(),
   wuStationId: (process.env.WU_STATION_ID || '').trim(),

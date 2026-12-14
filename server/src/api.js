@@ -6,6 +6,34 @@ import { TtlCache } from './cache.js';
 import { getCurrentSnapshot, getSeries, getHealthStatus } from './queries.js';
 
 export function buildApi({ cache = new TtlCache({ ttlMs: config.cacheTtlMs }) } = {}) {
+  const inFlight = new Map();
+
+  // Coalesce concurrent cache-miss requests for the same key into a single DB execution
+  const cachedOrLoad = async (key, loader) => {
+    const cached = cache.get(key);
+    if (cached !== undefined) {
+      return { value: cached, hit: true };
+    }
+    if (inFlight.has(key)) {
+      const value = await inFlight.get(key);
+      return { value, hit: true };
+    }
+    const promise = (async () => {
+      try {
+        const value = await loader();
+        if (value !== null && value !== undefined) {
+          cache.set(key, value);
+        }
+        return value;
+      } finally {
+        inFlight.delete(key);
+      }
+    })();
+    inFlight.set(key, promise);
+    const value = await promise;
+    return { value, hit: false };
+  };
+
   const app = Fastify({
     logger: {
       level: process.env.LOG_LEVEL || 'info',
@@ -44,21 +72,12 @@ export function buildApi({ cache = new TtlCache({ ttlMs: config.cacheTtlMs }) } 
 
   // Latest observation + station metadata + 1h trends
   app.get('/api/current', async (_request, reply) => {
-    const cacheKey = 'current';
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      reply.header('X-Cache', 'HIT');
-      reply.header('Cache-Control', 'public, max-age=30');
-      return cached;
-    }
-
-    const data = await getCurrentSnapshot();
+    const { value: data, hit } = await cachedOrLoad('current', () => getCurrentSnapshot());
     if (!data) {
       return reply.code(404).send({ error: 'No observations stored yet' });
     }
 
-    cache.set(cacheKey, data);
-    reply.header('X-Cache', 'MISS');
+    reply.header('X-Cache', hit ? 'HIT' : 'MISS');
     reply.header('Cache-Control', 'public, max-age=30');
     return data;
   });
@@ -75,17 +94,12 @@ export function buildApi({ cache = new TtlCache({ ttlMs: config.cacheTtlMs }) } 
       return String(Math.floor(d.getTime() / 60_000));
     };
     const cacheKey = `series:${step || 'auto'}:${roundMinKey(from)}:${roundMinKey(to)}`;
-    const cached = cache.get(cacheKey);
-    if (cached) {
-      reply.header('X-Cache', 'HIT');
-      reply.header('Cache-Control', 'public, max-age=60');
-      return cached;
-    }
 
     try {
-      const payload = await getSeries({ from, to, step });
-      cache.set(cacheKey, payload);
-      reply.header('X-Cache', 'MISS');
+      const { value: payload, hit } = await cachedOrLoad(cacheKey, () =>
+        getSeries({ from, to, step }),
+      );
+      reply.header('X-Cache', hit ? 'HIT' : 'MISS');
       reply.header('Cache-Control', 'public, max-age=60');
       return payload;
     } catch (err) {

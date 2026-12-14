@@ -29,8 +29,9 @@ export function getPool() {
   const useSsl = shouldUseSsl(config.dbUri);
   pool = new Pool({
     connectionString: config.dbUri,
+    application_name: 'barobiou-api',
     max: config.dbPoolMax,
-    idleTimeoutMillis: 30_000,
+    idleTimeoutMillis: config.dbIdleTimeoutMs,
     connectionTimeoutMillis: 10_000,
     ssl: useSsl ? { rejectUnauthorized: false } : false,
   });
@@ -40,6 +41,30 @@ export function getPool() {
   });
 
   return pool;
+}
+
+const TRANSIENT_PG_CODES = new Set(['53300', '53400', '08006', '08001']);
+
+/**
+ * Runs a read query with short exponential backoff on transient connection-limit errors (e.g. PG 53300).
+ */
+export async function dbQuery(text, params = [], { retries = 4 } = {}) {
+  const p = getPool();
+  let lastErr;
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    try {
+      return await p.query(text, params);
+    } catch (err) {
+      lastErr = err;
+      const isTransient = TRANSIENT_PG_CODES.has(err?.code);
+      if (!isTransient || attempt >= retries) {
+        throw err;
+      }
+      const waitMs = 150 * attempt + Math.floor(Math.random() * 100);
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+  throw lastErr;
 }
 
 export async function closePool() {

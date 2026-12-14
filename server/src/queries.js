@@ -1,5 +1,5 @@
 import { config } from './config.js';
-import { getPool } from './db.js';
+import { dbQuery } from './db.js';
 
 const schema = () => config.dbSchema;
 
@@ -13,9 +13,8 @@ const round = (v, decimals = 2) => {
 };
 
 export async function getHealthStatus() {
-  const pool = getPool();
   const s = schema();
-  const res = await pool.query(
+  const res = await dbQuery(
     `
     SELECT
       NOW() AS db_now,
@@ -41,11 +40,10 @@ export async function getHealthStatus() {
 }
 
 export async function getCurrentSnapshot() {
-  const pool = getPool();
   const s = schema();
   const stationId = config.wuStationId;
 
-  const latestRes = await pool.query(
+  const latestRes = await dbQuery(
     `
     SELECT
       o.*,
@@ -75,7 +73,7 @@ export async function getCurrentSnapshot() {
   const latestTs = new Date(r.observed_at);
 
   // Reference point closest to 1 hour earlier (within [30 min, 90 min] ago)
-  const refRes = await pool.query(
+  const refRes = await dbQuery(
     `
     SELECT observed_at, temp, humidity, pressure
     FROM ${s}.observations
@@ -196,9 +194,9 @@ export function resolveSeriesParams({ from, to, step }) {
   return { fromDate, toDate, step: effectiveStep };
 }
 
-async function querySummary(pool, stationId, fromDate, toDate, tz, step) {
+async function querySummary(stationId, fromDate, toDate, tz, step) {
   const s = schema();
-  const res = await pool.query(
+  const res = await dbQuery(
     `
     WITH scoped AS (
       SELECT
@@ -306,11 +304,11 @@ async function querySummary(pool, stationId, fromDate, toDate, tz, step) {
   };
 }
 
-async function queryPoints(pool, stationId, fromDate, toDate, tz, step) {
+async function queryPoints(stationId, fromDate, toDate, tz, step) {
   const s = schema();
 
   if (step === 'raw') {
-    const res = await pool.query(
+    const res = await dbQuery(
       `
       SELECT
         slot_at,
@@ -369,7 +367,7 @@ async function queryPoints(pool, stationId, fromDate, toDate, tz, step) {
   }
 
   if (step === 'hour') {
-    const res = await pool.query(
+    const res = await dbQuery(
       `
       SELECT
         date_trunc('hour', slot_at) AS bucket,
@@ -415,7 +413,7 @@ async function queryPoints(pool, stationId, fromDate, toDate, tz, step) {
   }
 
   if (step === 'day') {
-    const res = await pool.query(
+    const res = await dbQuery(
       `
       SELECT
         (slot_at AT TIME ZONE $4)::date AS local_day,
@@ -470,7 +468,7 @@ async function queryPoints(pool, stationId, fromDate, toDate, tz, step) {
   }
 
   // step === 'month'
-  const res = await pool.query(
+  const res = await dbQuery(
     `
     WITH daily AS (
       SELECT
@@ -546,14 +544,12 @@ async function queryPoints(pool, stationId, fromDate, toDate, tz, step) {
 
 export async function getSeries({ from, to, step }) {
   const { fromDate, toDate, step: effectiveStep } = resolveSeriesParams({ from, to, step });
-  const pool = getPool();
   const stationId = config.wuStationId;
   const tz = config.timezone;
 
-  const [points, summary] = await Promise.all([
-    queryPoints(pool, stationId, fromDate, toDate, tz, effectiveStep),
-    querySummary(pool, stationId, fromDate, toDate, tz, effectiveStep),
-  ]);
+  // Execute sequentially to avoid holding 2 PostgreSQL connections per /api/series request
+  const points = await queryPoints(stationId, fromDate, toDate, tz, effectiveStep);
+  const summary = await querySummary(stationId, fromDate, toDate, tz, effectiveStep);
 
   return {
     stationId,
