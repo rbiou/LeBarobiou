@@ -51,11 +51,11 @@ export default defineConfig(({ mode }) => ({
             workbox: {
                 runtimeCaching: [
                     {
-                        urlPattern: ({ url }) => url.origin.includes('api.weather.com'),
+                        urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
                         handler: 'NetworkFirst',
                         options: {
-                            cacheName: 'wu-api-cache',
-                            expiration: { maxEntries: 60, maxAgeSeconds: 10 * 60 },
+                            cacheName: 'barobiou-api-cache',
+                            expiration: { maxEntries: 60, maxAgeSeconds: 5 * 60 },
                             cacheableResponse: { statuses: [0, 200] }
                         }
                     }

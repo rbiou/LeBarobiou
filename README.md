@@ -1,64 +1,41 @@
 # Le Barobiou
 
-Dashboard météo front-only (React + Vite + Tailwind + Recharts) avec PWA, consommant l'API Weather Underground. Déployable via Docker (Nginx).
+Dashboard météo (React + Vite + Tailwind + Recharts) en PWA, alimenté par son propre backend Node.js + PostgreSQL (`server/`) qui collecte et historise les relevés de la station Weather Underground.
+
+## Architecture
+
+- **Front-end (`src/`)** : PWA statique déployée sur GitHub Pages, consommant l'API REST personnelle (`GET /api/current` et `GET /api/series`) sans jamais exposer la clé Weather Underground.
+- **Back-end (`server/`)** : conteneur Docker Node.js (Fastify + `pg` + `node-cron`) hébergé sur VPS et exposé en HTTPS via Tailscale Funnel (0 port entrant ouvert). Voir [server/README.md](./server/README.md).
+- **Base de données** : PostgreSQL dans un schéma dédié `lebarobiou` (`stations` + `observations` en pas de 5 minutes).
 
 ## Prérequis
-- Node.js 18+ (recommandé: 20)
-- Clés API Weather Underground
+- Node.js 20+ (22 recommandé)
 
-## Variables d'environnement
-A définir avant le build (et le `docker build`):
+## Variables d'environnement (Front-end)
+
+À définir avant le dev local ou le build :
 
 ```bash
-export VITE_WU_API_KEY="ta_cle_api"
-export VITE_WU_STATION_ID="ta_station_id"
+export VITE_API_BASE_URL="https://barobiou-api.<tailnet>.ts.net"
 ```
 
-## Installation
+## Installation & Développement local
+
 ```bash
 npm install
-```
-
-## Développement local
-```bash
 npm run dev
 ```
 
 ## Build pour production
+
 ```bash
 npm run build
 ```
 
-## Docker
-```bash
-docker build -t meteo-dashboard .
-docker run -d -p 80:80 meteo-dashboard
-```
-
-## Fonctionnalités
-- Données en temps réel (rafraîchies toutes les 10 min) : température, humidité, pression, vent, pluie 1h/24h
-- Vent: rafale max du jour, des 7 derniers jours et du mois via /v2/pws/history/daily (windgustHigh)
-- Graphique intrajournalier (depuis 00:00) température + humidité + barres de précipitations
-- Lever/Coucher du soleil (si lat/lon disponibles via l'observation courante)
-- PWA installable (manifest + service worker via vite-plugin-pwa)
-- Interface responsive et moderne (Tailwind)
-
-## Astuces
-- iOS: ajoutez l'app à l'écran d'accueil pour une expérience plein écran.
-- Icônes PWA: remplacez les fichiers `/public/pwa-192.png`, `/public/pwa-512.png`, `/public/maskable-512.png` et `/public/apple-touch-icon.png` par vos propres icônes.
-- Variables d'environnement: Vite expose les variables commençant par `VITE_` au frontend.
-
 ## Structure principale
-- `src/components/WeatherCard.jsx` — cartes de métriques
-- `src/components/WeatherChart.jsx` — graphique 24h (Recharts)
-- `src/api/weather.js` — appels API WU (current + hourly) et calcul lever/coucher du soleil
-- `src/App.jsx` — dashboard principal
-- `src/main.jsx` — bootstrap React
-- `public/manifest.json` — Manifest PWA
-- `Dockerfile` — build + Nginx
 
-## Notes API Weather Underground
-- Endpoints utilisés: `/v2/pws/observations/current` (live), `/v2/pws/observations/all/1day` (séries intrajournalières depuis 00:00, ~5 min), et `/v2/pws/history/daily` (agrégats journaliers pour 7/30 jours)
-- Paramètre `units=m` pour les unités métriques (°C, km/h, hPa)
-- Toutes les requêtes incluent `numericPrecision=decimal` pour des valeurs décimales précises
-- Les réponses peuvent varier selon la station; le code gère les champs manquants.
+- `src/App.jsx` — dashboard principal
+- `src/api/weather.js` — client API LeBarobiou (`/api/current`, `/api/series`) et calculs soleil/lune (`met.no`)
+- `src/api/openMeteo.js` — prévisions et normales saisonnières (Open-Meteo)
+- `src/components/` — cartes météo, graphiques Recharts, mosaïque, radar RainViewer, réglages
+- `server/` — backend Fastify, migrations PostgreSQL, collecteur CRON WU, script de backfill, `Dockerfile` et `docker-compose.yml` (avec sidecar Tailscale Funnel)
