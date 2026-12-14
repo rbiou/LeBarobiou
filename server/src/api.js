@@ -20,7 +20,7 @@ export function buildApi({ cache = new TtlCache({ ttlMs: config.cacheTtlMs }) } 
       if (config.corsOrigins.includes('*') || config.corsOrigins.includes(origin)) {
         return cb(null, true);
       }
-      return cb(new Error('CORS origin not allowed'), false);
+      return cb(null, false);
     },
     methods: ['GET', 'OPTIONS'],
   });
