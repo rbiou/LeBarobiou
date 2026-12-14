@@ -159,12 +159,22 @@ function AppContent() {
           .filter(Boolean)
           .sort((a, b) => a.ts - b.ts)
 
-        setDailyHistory(mappedHistory)
+        const parisToday = getParisStartOfDay(new Date())
+        const start30 = parisToday ? new Date(parisToday) : null
+        if (start30) start30.setDate(start30.getDate() - 29)
 
-        const sum30 = mappedHistory.reduce((sum, entry) => sum + (Number(entry.precipTotal) || 0), 0)
+        const history30d = start30
+          ? mappedHistory.filter((entry) => {
+              const dayStart = getParisStartOfDay(entry.ts)
+              return dayStart && dayStart >= start30
+            })
+          : mappedHistory
+
+        setDailyHistory(history30d)
+
+        const sum30 = history30d.reduce((sum, entry) => sum + (Number(entry.precipTotal) || 0), 0)
         setRain30d(Number.isFinite(sum30) ? sum30 : null)
 
-        const parisToday = getParisStartOfDay(new Date())
         const start7 = parisToday ? new Date(parisToday) : null
         if (start7) start7.setDate(start7.getDate() - 6)
 
@@ -209,7 +219,17 @@ function AppContent() {
           return { value: max, when }
         }
 
-        setGustToday(gustFromHistory(1))
+        // Prefer exact 5-min timestamp from today's observations for gustToday
+        let todayGust = { value: null, when: null }
+        if (Array.isArray(hours) && hours.length) {
+          for (const h of hours) {
+            const g = Number(h?.windGust)
+            if (Number.isFinite(g) && (todayGust.value == null || g > todayGust.value)) {
+              todayGust = { value: g, when: h.ts instanceof Date ? h.ts : new Date(h.ts) }
+            }
+          }
+        }
+        setGustToday(todayGust.value != null ? todayGust : gustFromHistory(1))
         setGust7d(gustFromHistory(7))
         setGust30d(gustFromHistory(30))
       } else {
@@ -271,6 +291,24 @@ function AppContent() {
       humidity: { diff: null },
       pressure: { diff: null },
     }
+
+    const serverTrends = current?.trends1h
+    const hasServerTrend =
+      serverTrends &&
+      (serverTrends.temp != null || serverTrends.humidity != null || serverTrends.pressure != null)
+
+    if (hasServerTrend) {
+      const toDiff = (val) => {
+        const n = Number(val)
+        return val != null && Number.isFinite(n) ? { diff: n } : { diff: null }
+      }
+      return {
+        temp: toDiff(serverTrends.temp),
+        humidity: toDiff(serverTrends.humidity),
+        pressure: toDiff(serverTrends.pressure),
+      }
+    }
+
     if (!hourly || hourly.length < 2) return empty
     const last = hourly[hourly.length - 1]
     let prev = hourly[hourly.length - 2]
@@ -292,7 +330,7 @@ function AppContent() {
       humidity: compute('humidity'),
       pressure: compute('pressure'),
     }
-  }, [hourly])
+  }, [current, hourly])
 
   const metricExtremes = useMemo(() => {
     const init = () => ({ minValue: null, minTime: null, maxValue: null, maxTime: null })
@@ -556,6 +594,13 @@ function AppContent() {
   }, [chartRange, rainLoading, dailyHistory, loading, hourly7d, hourly])
 
   const chartErrorMessage = chartRange === '30d' ? dailyHistoryError : null
+  const displayUpdateTs = current?.ts instanceof Date && !Number.isNaN(current.ts.getTime())
+    ? current.ts
+    : lastUpdate
+  const isStaleData = Boolean(
+    displayUpdateTs instanceof Date &&
+    (Date.now() - displayUpdateTs.getTime()) > 30 * 60 * 1000
+  )
 
   // Render settings page if on settings
   if (currentPage === 'settings') {
@@ -606,12 +651,25 @@ function AppContent() {
                   <h1 className="text-5xl sm:text-6xl lg:text-7xl font-black tracking-tighter text-white drop-shadow-xl translate-y-1 sm:translate-y-2 group-hover:translate-y-0 transition-transform duration-700 ease-out">
                     Le Barobiou<span className="text-primary opacity-90">.</span>
                   </h1>
-                  <div className="flex items-center gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-white/80 drop-shadow-md pb-1 sm:pb-0">
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-widest text-white/80 drop-shadow-md pb-1 sm:pb-0">
                     <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]"></span>
+                      {!isStaleData && (
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      )}
+                      <span
+                        className={`relative inline-flex rounded-full h-2 w-2 ${
+                          isStaleData
+                            ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]'
+                            : 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]'
+                        }`}
+                      ></span>
                     </span>
-                    <span>{t('app.lastUpdate')} : {formatDateTime(lastUpdate, locale)}</span>
+                    <span>{t('app.lastUpdate')} : {formatDateTime(displayUpdateTs, locale)}</span>
+                    {isStaleData && (
+                      <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-[9px] text-amber-200">
+                        {t('app.staleData')}
+                      </span>
+                    )}
                   </div>
                </div>
             </div>

@@ -1,0 +1,36 @@
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    container_name: barobiou-tailscale
+    hostname: barobiou-api
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_SERVE_CONFIG=/config/serve.json
+      - TS_USERSPACE=true
+      - GOMEMLIMIT=96MiB
+      - GOGC=50
+    mem_limit: 128m
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+      - ./tailscale:/config:ro,Z
+    restart: unless-stopped
+
+  api:
+    image: lebarobiou-api:latest
+    build: .
+    container_name: barobiou-api
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    env_file:
+      - .env
+    environment:
+      - PORT=3000
+      - HOST=127.0.0.1
+      - NODE_OPTIONS=--max-old-space-size=160
+    mem_limit: 224m
+    restart: unless-stopped
+
+volumes:
+  tailscale_state:
